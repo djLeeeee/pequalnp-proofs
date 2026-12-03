@@ -7294,9 +7294,9 @@ def build (ops : α → α → Finset α) (goal : α) : ℕ → Finset α → Pr
       ∃ z ∈ ops a b, build ops goal k (insert z available)
 end Live
 
-abbrev W := BitVec 80
+abbrev W := BitVec 60
 def ops (x y : W) : List W := [x &&& y, x ||| y, x &&& ~~~y, y &&& ~~~x]
-def goal : W := (-1 : BitVec 40) ++ (0 : BitVec 40)
+def goal : W := (-1 : BitVec 30) ++ (0 : BitVec 30)
 abbrev basicOps (a b : W) : Finset W := (ops a b).toFinset
 
 open PEqualNP.CircuitLowerBounds PEqualNP.MetaComplexity
@@ -7336,11 +7336,11 @@ theorem and_reach {av : Finset W} {x y : W} (hx : holds av x) (hy : holds av y) 
   have oldx := hx
   rcases hx with rfl|rfl|⟨a,ha,ea⟩
   · rw [show (0 : W) &&& y = 0 from BitVec.zero_and]; exact .inl const
-  · change reachable av (BitVec.allOnes 80 &&& y)
+  · change reachable av (BitVec.allOnes 60 &&& y)
     rw [BitVec.allOnes_and]; exact .inl hy
   rcases hy with rfl|rfl|⟨b,hb,eb⟩
   · rw [show x &&& (0 : W) = 0 from BitVec.and_zero]; exact .inl const
-  · change reachable av (x &&& BitVec.allOnes 80)
+  · change reachable av (x &&& BitVec.allOnes 60)
     rw [BitVec.and_allOnes]; exact .inl oldx
   by_cases h : a = b
   · subst b
@@ -7362,12 +7362,12 @@ theorem or_reach {av : Finset W} {x y : W} (hx : holds av x) (hy : holds av y) :
     reachable av (x ||| y) := by
   simpa only [BitVec.not_and, BitVec.not_not] using reachable_not (and_reach (holds_not hx) (holds_not hy))
 
-private def bit (k : Fin 80) (z : W) : Bool := z[k.val]
+private def bit (k : Fin 60) (z : W) : Bool := z[k.val]
 private def step (w : List Bool) (g : Gate) : List Bool :=
   w ++ [g.op.eval (g.inputs.map fun i => w.getD i false)]
 
 set_option maxRecDepth 100000 in
-private theorem read_bit (w : List W) (i : ℕ) (k : Fin 80) :
+private theorem read_bit (w : List W) (i : ℕ) (k : Fin 60) :
     (w.map (bit k)).getD i false = bit k (w.getD i 0) := by
   by_cases h : i < w.length
   · simp [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_eq_getElem h]
@@ -7383,14 +7383,14 @@ def action (w : List W) (g : Gate) : W := match g.op with
   | _ => 0
 
 set_option maxRecDepth 100000 in
-theorem action_spec (w : List W) (g : Gate) (hg : legal g) (k : Fin 80) :
+theorem action_spec (w : List W) (g : Gate) (hg : legal g) (k : Fin 60) :
     step (w.map (bit k)) g = (w ++ [action w g]).map (bit k) := by
   obtain ⟨op,args⟩ := g
   obtain ⟨hop,cap⟩ := hg
   change op = .and ∨ op = .or ∨ op = .not at hop
   change args.length ≤ 2 at cap
   rcases args with _|⟨i,_|⟨j,_|⟨u,tail⟩⟩⟩ <;> simp at cap
-  all_goals have bit0 : (0 : W)[k.val] = false := by change (BitVec.ofNat 80 0)[k.val] = false; simp
+  all_goals have bit0 : (0 : W)[k.val] = false := by change (BitVec.ofNat 60 0)[k.val] = false; simp
   all_goals rcases hop with rfl|rfl|rfl <;>
     simp only [step, List.map_cons,List.map_nil,read_bit,List.map_append] <;>
     simp only [action, GateOp.eval, List.foldr_cons,List.foldr_nil,List.head?_cons,List.head?_nil,
@@ -7479,7 +7479,7 @@ theorem compile (gs : List Gate) (out : ℕ) (hg : ∀ g ∈ gs, legal g)
 
 section Fast
 
-def nP : ℕ := 40
+def nP : ℕ := 30
 def fullM : ℕ := 2 ^ nP - 1
 def hiM : ℕ := Nat.shiftLeft (2 ^ nP - 1) nP
 def allM : ℕ := 2 ^ (nP + nP) - 1
@@ -8857,87 +8857,6 @@ theorem node_complete (c t : ℕ) (ht : t = hiM ∨ t = fullM) (hD : ∀ i < nP,
     · rfl
 
 set_option maxRecDepth 100000 in
-theorem root_complete (c t : ℕ) (ht : t = hiM ∨ t = fullM) (hD : ∀ i < nP, (sp t).testBit i = true)
-    (k : ℕ) (L : List (ℕ × ℕ × ℕ)) (av : Finset ℕ) (ws : List ℕ) (e : ℕ) (hti : tight t av L) (hno : normal av L)
-    (hl : L.length ≤ k + 1) (hn : ws.Nodup) (hm : ∀ v, v ∈ ws ↔ v ∈ av ∧ used t L v)
-    (he : e + ws.length = k + 2) : root c k e ws = true := by
-  change (Bool.rec (anyK (node c k) (kidsRoot e ws)) true (isGoal ws) : Bool) = true
-  cases hg : isGoal ws
-  · change anyK (node c k) (kidsRoot e ws) = true
-    cases L with
-    | nil =>
-      have e1 := single_of hn ((hm t).mpr ⟨hti.1, rfl⟩) (fun v hv => ((hm v).mp hv).2)
-      rw [e1, isGoal_single t ht] at hg
-      exact absurd hg (by simp)
-    | cons g L' =>
-      obtain ⟨ka, kb, slack, ha, hb, hz, hkept⟩ := step_child t hD av g L' ws e k hti
-        (by simpa using hl) hn hm he
-      obtain ⟨c, ⟨kept, rfl, hkn, hkm, hkl⟩, hc⟩ := kidsRoot_hit e ws g.1 g.2.1 g.2.2 ka kb hn ha hb hti.1.2.2.1
-        hti.1.2.2.2.1 hz slack (fun kept hk => (hkept kept hk).1)
-      apply anyK_of_mem _ _ _ hc
-      obtain ⟨_, hnd, hmem⟩ := hkept kept hkm
-      apply node_complete c t ht hD k L' (insert g.2.2 av) g.2.2 kept _ (tight_tail hti) hno.2 (by simpa using hl)
-        (hnd hkn) hmem
-      · omega
-      · intro g2 hg2
-        have nn := hno.1 g2 hg2
-        cases L' with
-        | nil => simp at hg2
-        | cons g2' L'' =>
-          simp only [List.head?_cons, Option.mem_def, Option.some.injEq] at hg2
-          subst hg2
-          have r := hti.1.2.2.2.2
-          by_cases c1 : g2'.1 = g.2.2
-          · exact Or.inl c1
-          · by_cases c2 : g2'.2.1 = g.2.2
-            · exact Or.inr (Or.inl c2)
-            · right; right
-              apply Nat.le_of_not_lt
-              intro lt
-              exact nn ⟨(Finset.mem_insert.mp r.1).resolve_left c1, (Finset.mem_insert.mp r.2.1).resolve_left c2, lt⟩
-  · rfl
-
-set_option maxRecDepth 100000 in
-theorem searchN_complete (c t : ℕ) (ht : t = hiM ∨ t = fullM) (hD : ∀ i < nP, (sp t).testBit i = true)
-    (k : ℕ) (inputs : List ℕ) (hn : inputs.Nodup) (L : List (ℕ × ℕ × ℕ)) (hr : run t inputs.toFinset L)
-    (hl : L.length ≤ k + 1) : searchN c k inputs = true := by
-  classical
-  obtain ⟨L0, ht0, hl0⟩ := exists_tight hr
-  obtain ⟨L1, l1, r1, n1⟩ := sort_normal t L0 _ ht0.1
-  have ht1 : tight t inputs.toFinset L1 := ⟨r1, fun L' h' => l1 ▸ ht0.2 L' h'⟩
-  let ws := inputs.filter (fun v => decide (used t L1 v))
-  have hm : ∀ v, v ∈ ws ↔ v ∈ inputs.toFinset ∧ used t L1 v := by
-    intro v; simp [ws]
-  have hnd : ws.Nodup := hn.filter _
-  have hc := frontier_card t L1 _ ws ht1 hnd (fun v hv => (hm v).mp hv)
-  have hcut : cutFull ws = true := by
-    have le : allM ≤ cutN ws ||| hiM := by
-      apply ge_of_bits
-      intro i hi
-      rw [Nat.testBit_or, Bool.or_eq_true]
-      by_cases c : i < nP
-      · left
-        obtain ⟨w, hw, hu, hb⟩ := run_sep t (fun w => (sp w).testBit i = true) (hD i c)
-          (fun a b z hz h => ops_sep i a b z hz h) L1 _ r1
-        exact (cutN_bit ws i).mpr ⟨w, (hm w).mpr ⟨hw, hu⟩, hb⟩
-      · exact Or.inr (hiM_bit i (by omega) hi)
-    have z0 : Nat.sub allM (Nat.lor (cutN ws) hiM) = 0 := Nat.sub_eq_zero_of_le le
-    unfold cutFull
-    rw [z0]
-    rfl
-  have hroot := root_complete c t ht hD k L1 _ ws (k + 2 - ws.length) ht1 n1 (by omega) hnd hm (by omega)
-  unfold searchN
-  exact List.any_eq_true.mpr ⟨ws, List.mem_sublists.mpr List.filter_sublist,
-    by simp [hcut, hroot]; omega⟩
-
-set_option maxRecDepth 100000 in
-theorem root_split (c k e : ℕ) (ws : List ℕ) (hg : isGoal ws = false) (h : anyK (node c k) (kidsRoot e ws) = false) :
-    root c k e ws = false := by
-  change (Bool.rec (anyK (node c k) (kidsRoot e ws)) true (isGoal ws) : Bool) = false
-  rw [hg]
-  exact h
-
-set_option maxRecDepth 100000 in
 theorem toNat_ops (a b z : W) (hz : z ∈ ops a b) : z.toNat ∈ opsN a.toNat b.toNat := by
   have e : ∀ x y : W, x &&& ~~~y = x ^^^ (x &&& y) := by
     intro x y
@@ -8984,12 +8903,270 @@ end Fast
 
 def F (b : Bool) (x : Fin 6 → Bool) : Bool := Nat.testBit (if b then 0x1357377757777777 else 0x135f377f577f777f) (∑ i : Fin 6, if x i then 2 ^ (i : ℕ) else 0)
 
-set_option maxRecDepth 100000 in
-theorem bound_from_searchN (wanted : (Fin 6 → Bool) → Bool) (inputs : List W) (width : inputs.length = 6)
-    (nd : inputs.Nodup) (reject : searchN 0 8 (inputs.map BitVec.toNat) = false)
+def bitColumn0 : ℕ := 0x7371adf4c1c285d
+def bitColumn1 : ℕ := 0x9e9fda981a1d6a2
+def bitColumn2 : ℕ := 0xe77a7dff1ce1f3f
+def bitColumn3 : ℕ := 0xfcbfdf2fe0fe7c3
+def bitColumn4 : ℕ := 0xffe43ff7ff007fc
+def bitColumn5 : ℕ := 0xfffff24bffff800
+def rowsN : List ℕ := [bitColumn0, bitColumn1, bitColumn2, bitColumn3, bitColumn4, bitColumn5]
+def rows : List W := rowsN.map (BitVec.ofNat 60)
+theorem rows_eq : rows.map BitVec.toNat = rowsN := by decide +kernel
+theorem only_full : ∀ ws ∈ rowsN.sublists, (decide (ws.length ≤ 8+2) && cutFull ws) = true → ws = rowsN := by decide +kernel
+
+
+set_option maxRecDepth 14000 in
+def bitInterchange (i j x : ℕ) : ℕ :=
+  if x.testBit i = x.testBit j then x else x ^^^ ((2 ^ i) ||| (2 ^ j))
+
+set_option maxRecDepth 14000 in
+def switchIndex (i j k : ℕ) : ℕ := if k = i then j else if k = j then i else k
+
+set_option maxRecDepth 14000 in
+theorem bitInterchange_bit (i j x k : ℕ) :
+    (bitInterchange i j x).testBit k = x.testBit (switchIndex i j k) := by
+  by_cases h : x.testBit i = x.testBit j
+  · rw [bitInterchange, ite_eq_left h]
+    by_cases hki : k = i
+    · simpa [switchIndex, hki] using h
+    · by_cases hkj : k = j
+      · subst k
+        simpa [switchIndex, hki] using h.symm
+      · simp [switchIndex, hki, hkj]
+  · rw [bitInterchange, ite_eq_right h, Nat.testBit_xor, Nat.testBit_or, Nat.testBit_two_pow, Nat.testBit_two_pow]
+    by_cases hki : k = i
+    · subst k
+      simp [switchIndex]
+      cases e : x.testBit i <;> cases f : x.testBit j <;> simp_all
+    · by_cases hkj : k = j
+      · subst k
+        simp [switchIndex, hki, Ne.symm hki]
+        cases e : x.testBit i <;> cases f : x.testBit j <;> simp_all
+      · simp [switchIndex, hki, hkj, Ne.symm hki, Ne.symm hkj]
+
+set_option maxRecDepth 14000 in
+theorem switchIndex_twice (i j k : ℕ) : switchIndex i j (switchIndex i j k) = k := by
+  unfold switchIndex
+  split_ifs <;> omega
+
+set_option maxRecDepth 14000 in
+theorem bitInterchange_injective (i j : ℕ) : Function.Injective (bitInterchange i j) := by
+  intro a b h
+  apply Nat.eq_of_testBit_eq
+  intro k
+  have eq := congrArg (fun z : ℕ => z.testBit (switchIndex i j k)) h
+  simpa only [bitInterchange_bit, switchIndex_twice] using eq
+
+set_option maxRecDepth 14000 in
+def moveBits : List (ℕ × ℕ) → ℕ → ℕ
+  | [], x => x
+  | (i,j) :: l, x => moveBits l (bitInterchange i j x)
+
+set_option maxRecDepth 14000 in
+theorem moveBits_injective (l : List (ℕ × ℕ)) : Function.Injective (moveBits l) := by
+  induction l with
+  | nil => exact fun _ _ h => h
+  | cons s l ih => exact ih.comp (bitInterchange_injective s.1 s.2)
+
+set_option maxRecDepth 14000 in
+theorem moveBits_ops (l : List (ℕ × ℕ)) (a b z : ℕ) (hz : z ∈ opsN a b) :
+    moveBits l z ∈ opsN (moveBits l a) (moveBits l b) := by
+  induction l generalizing a b z with
+  | nil => exact hz
+  | cons s l ih =>
+    apply ih
+    have hand (x y : ℕ) : bitInterchange s.1 s.2 (Nat.land x y) = Nat.land (bitInterchange s.1 s.2 x) (bitInterchange s.1 s.2 y) := by
+      apply Nat.eq_of_testBit_eq
+      intro k
+      simp only [show ∀ a b, Nat.land a b = a &&& b from fun _ _ => rfl, bitInterchange_bit, Nat.testBit_and]
+    have hor (x y : ℕ) : bitInterchange s.1 s.2 (Nat.lor x y) = Nat.lor (bitInterchange s.1 s.2 x) (bitInterchange s.1 s.2 y) := by
+      apply Nat.eq_of_testBit_eq
+      intro k
+      simp only [show ∀ a b, Nat.lor a b = a ||| b from fun _ _ => rfl, bitInterchange_bit, Nat.testBit_or]
+    have hxor (x y : ℕ) : bitInterchange s.1 s.2 (Nat.xor x y) = Nat.xor (bitInterchange s.1 s.2 x) (bitInterchange s.1 s.2 y) := by
+      apply Nat.eq_of_testBit_eq
+      intro k
+      simp only [show ∀ a b, Nat.xor a b = a ^^^ b from fun _ _ => rfl, bitInterchange_bit, Nat.testBit_xor]
+    simp only [opsN, List.mem_cons, List.not_mem_nil, or_false] at hz ⊢
+    rcases hz with rfl | rfl | rfl | rfl <;> simp only [hand,hor,hxor] <;> tauto
+
+set_option maxRecDepth 14000 in
+abbrev Trace := List (ℕ × ℕ × ℕ)
+set_option maxRecDepth 14000 in
+def moveGate (s : ℕ → ℕ) (g : ℕ × ℕ × ℕ) : ℕ × ℕ × ℕ := (s g.1,s g.2.1,s g.2.2)
+
+set_option maxRecDepth 14000 in
+theorem move_run (m : List (ℕ × ℕ)) (t : ℕ) (L : Trace) (av : Finset ℕ) (hr : run t av L) :
+    run (moveBits m t) (av.image (moveBits m)) (L.map (moveGate (moveBits m))) := by
+  induction L generalizing av with
+  | nil => exact Finset.mem_image_of_mem _ hr
+  | cons g L ih =>
+    rcases hr with ⟨ha,hb,hab,hz,ht⟩
+    refine ⟨Finset.mem_image_of_mem _ ha,Finset.mem_image_of_mem _ hb,fun e => hab (moveBits_injective m e),moveBits_ops m _ _ _ hz,?_⟩
+    simpa only [Finset.image_insert, moveGate] using ih _ ht
+
+set_option maxRecDepth 14000 in
+def bitMoves0 : List (ℕ × ℕ) := [(0,11), (30,41), (1,12), (31,42), (3,4), (33,34), (6,20), (36,50), (7,21), (37,51), (8,22), (38,52), (9,23), (39,53), (10,24), (40,54)]
+set_option maxRecDepth 14000 in
+def bitMoves1 : List (ℕ × ℕ) := [(0,6), (30,36), (1,7), (31,37), (11,20), (41,50), (12,21), (42,51), (15,16), (45,46), (17,25), (47,55), (18,26), (48,56), (19,27), (49,57)]
+set_option maxRecDepth 14000 in
+def bitMoves2 : List (ℕ × ℕ) := [(0,20), (30,50), (1,21), (31,51), (3,4), (33,34), (6,11), (36,41), (7,12), (37,42), (8,22), (38,52), (9,23), (39,53), (10,24), (40,54), (15,16), (45,46), (17,25), (47,55), (18,26), (48,56), (19,27), (49,57)]
+set_option maxRecDepth 14000 in
+def bitMoves3 : List (ℕ × ℕ) := [(0,1), (30,31), (2,14), (32,44), (3,15), (33,45), (4,16), (34,46), (5,13), (35,43), (6,12), (36,42), (7,11), (37,41), (8,17), (38,47), (9,18), (39,48), (10,19), (40,49), (20,21), (50,51), (22,25), (52,55), (23,26), (53,56), (24,27), (54,57), (28,29), (58,59)]
+set_option maxRecDepth 14000 in
+def bitMoves4 : List (ℕ × ℕ) := [(0,12), (30,42), (0,20), (30,50), (0,7), (30,37), (1,11), (31,41), (1,21), (31,51), (1,6), (31,36), (2,14), (32,44), (3,15), (33,45), (3,4), (33,34), (3,16), (33,46), (5,13), (35,43), (8,17), (38,47), (8,22), (38,52), (8,25), (38,55), (9,18), (39,48), (9,23), (39,53), (9,26), (39,56), (10,19), (40,49), (10,24), (40,54), (10,27), (40,57), (28,29), (58,59)]
+set_option maxRecDepth 14000 in
+def bitMoves5 : List (ℕ × ℕ) := [(0,7), (30,37), (0,20), (30,50), (0,12), (30,42), (1,6), (31,36), (1,21), (31,51), (1,11), (31,41), (2,14), (32,44), (3,16), (33,46), (3,4), (33,34), (3,15), (33,45), (5,13), (35,43), (8,25), (38,55), (8,22), (38,52), (8,17), (38,47), (9,26), (39,56), (9,23), (39,53), (9,18), (39,48), (10,27), (40,57), (10,24), (40,54), (10,19), (40,49), (28,29), (58,59)]
+set_option maxRecDepth 14000 in
+def bitMoves6 : List (ℕ × ℕ) := [(0,21), (30,51), (1,20), (31,50), (2,14), (32,44), (3,16), (33,46), (4,15), (34,45), (5,13), (35,43), (6,7), (36,37), (8,25), (38,55), (9,26), (39,56), (10,27), (40,57), (11,12), (41,42), (17,22), (47,52), (18,23), (48,53), (19,24), (49,54), (28,29), (58,59)]
+set_option maxRecDepth 14000 in
+def boundaryMoves : List (List (ℕ × ℕ)) := [bitMoves0, bitMoves1, bitMoves2, bitMoves3, bitMoves4, bitMoves5, bitMoves6]
+set_option maxRecDepth 14000 in
+theorem boundary_stable : ∀ m∈boundaryMoves, rowsN.toFinset.image (moveBits m) = rowsN.toFinset ∧ moveBits m hiM = hiM ∧ moveBits m fullM = fullM := by decide +kernel
+set_option maxRecDepth 14000 in
+def admissibleHead (ws : List ℕ) : Bool := match ws with
+  | [] => false
+  | z :: _ => boundaryMoves.all fun m => decide (z ≤ moveBits m z)
+
+set_option maxRecDepth 14000 in
+theorem leastNormalHead (t : ℕ) (ht : t = hiM ∨ t = fullM) (L : Trace) (hr : run t rowsN.toFinset L) :
+    ∃ L' : Trace, tight t rowsN.toFinset L' ∧ normal rowsN.toFinset L' ∧ L'.length ≤ L.length ∧
+      ∀ g ∈ L'.head?, admissibleHead [g.2.2] = true := by
+  classical
+  let av := rowsN.toFinset
+  change run t av L at hr
+  obtain ⟨L0, h0, hl0⟩ := exists_tight hr
+  cases L0 with
+  | nil => exact ⟨[], h0, trivial, hl0, by simp⟩
+  | cons g0 tail0 =>
+    let ok (z : ℕ) := ∃ (g : ℕ × ℕ × ℕ) (tail : Trace), g.2.2 = z ∧
+      (g :: tail).length = (g0 :: tail0).length ∧ run t av (g :: tail)
+    have anyok : ∃ z, ok z := ⟨_, g0, tail0, rfl, rfl, h0.1⟩
+    obtain ⟨g, tail, hmin, hlen, r⟩ := Nat.find_spec anyok
+    have least (z : ℕ) (hz : ok z) : g.2.2 ≤ z := hmin ▸ Nat.find_min' anyok hz
+    have hs : admissibleHead [g.2.2] = true := by
+      apply List.all_eq_true.mpr
+      intro m hm
+      obtain ⟨perm,hhi,hlo⟩ := boundary_stable m hm
+      have fixed : moveBits m t = t := by rcases ht with rfl | rfl <;> assumption
+      have moved := move_run m t (g :: tail) av r
+      rw [fixed, show av.image (moveBits m) = av from perm] at moved
+      exact decide_eq_true (least _ ⟨_, _, rfl, by simpa using hlen, moved⟩)
+    obtain ⟨rest, hrest, rr, nr⟩ := sort_normal t tail _ r.2.2.2.2
+    have r' : run t av (g :: rest) := ⟨r.1,r.2.1,r.2.2.1,r.2.2.2.1,rr⟩
+    have len' : (g :: rest).length = (g0 :: tail0).length := by simpa [hrest] using hlen
+    refine ⟨g :: rest, ⟨r', fun L' h' => len' ▸ h0.2 L' h'⟩, ⟨?_, nr⟩, len' ▸ hl0, ?_⟩
+    · intro h hh neg
+      cases rest with
+      | nil => simp at hh
+      | cons head tail' =>
+        simp only [List.head?_cons, Option.mem_def, Option.some.injEq] at hh
+        subst h
+        have shifted : run t av (head :: g :: tail') := by
+          refine ⟨neg.1,neg.2.1,rr.2.2.1,rr.2.2.2.1,Finset.mem_insert_of_mem r.1,Finset.mem_insert_of_mem r.2.1,r.2.2.1,r.2.2.2.1,?_⟩
+          rw [Finset.insert_comm]
+          exact rr.2.2.2.2
+        exact (Nat.not_lt_of_ge (least _ ⟨_,_,rfl,by simpa using len',shifted⟩)) neg.2.2
+    · intro h hh
+      simp only [List.head?_cons, Option.mem_def, Option.some.injEq] at hh
+      subst h
+      exact hs
+
+
+set_option maxRecDepth 14000 in
+noncomputable def orbitKids (e : ℕ) (ws : List ℕ) : List (ℕ × List ℕ) :=
+  (kidsRoot e ws).filter fun c => admissibleHead c.2
+set_option maxRecDepth 14000 in
+noncomputable def orbitRoot (c k e : ℕ) (ws : List ℕ) : Bool := Bool.rec (anyK (node c k) (orbitKids e ws)) true (isGoal ws)
+set_option maxRecDepth 14000 in
+noncomputable def orbitSearch (c k : ℕ) (inputs : List ℕ) : Bool :=
+  inputs.sublists.any fun ws => decide (ws.length ≤ k + 2) && cutFull ws && orbitRoot c k (k + 2 - ws.length) ws
+set_option maxRecDepth 14000 in
+theorem orbitRoot_complete (c t : ℕ) (ht : t = hiM ∨ t = fullM) (hD : ∀ i < nP, (sp t).testBit i = true)
+    (k : ℕ) (L : List (ℕ × ℕ × ℕ)) (av : Finset ℕ) (ws : List ℕ) (e : ℕ) (hti : tight t av L) (hno : normal av L)
+    (hl : L.length ≤ k + 1) (hn : ws.Nodup) (hm : ∀ v, v ∈ ws ↔ v ∈ av ∧ used t L v)
+    (he : e + ws.length = k + 2) (hord : ∀ g ∈ L.head?, admissibleHead [g.2.2] = true) : orbitRoot c k e ws = true := by
+  change (Bool.rec (anyK (node c k) (orbitKids e ws)) true (isGoal ws) : Bool) = true
+  cases hg : isGoal ws
+  · change anyK (node c k) (orbitKids e ws) = true
+    cases L with
+    | nil =>
+      have e1 := single_of hn ((hm t).mpr ⟨hti.1, rfl⟩) (fun v hv => ((hm v).mp hv).2)
+      rw [e1, isGoal_single t ht] at hg
+      exact absurd hg (by simp)
+    | cons g L' =>
+      obtain ⟨ka, kb, slack, ha, hb, hz, hkept⟩ := step_child t hD av g L' ws e k hti
+        (by simpa using hl) hn hm he
+      obtain ⟨c, ⟨kept, rfl, hkn, hkm, hkl⟩, hc⟩ := kidsRoot_hit e ws g.1 g.2.1 g.2.2 ka kb hn ha hb hti.1.2.2.1
+        hti.1.2.2.2.1 hz slack (fun kept hk => (hkept kept hk).1)
+      have good : admissibleHead (g.2.2 :: kept) = true := hord g (by simp)
+      apply anyK_of_mem _ _ _ (List.mem_filter.mpr ⟨hc, good⟩)
+      obtain ⟨_, hnd, hmem⟩ := hkept kept hkm
+      apply node_complete c t ht hD k L' (insert g.2.2 av) g.2.2 kept _ (tight_tail hti) hno.2 (by simpa using hl)
+        (hnd hkn) hmem
+      · omega
+      · intro g2 hg2
+        have nn := hno.1 g2 hg2
+        cases L' with
+        | nil => simp at hg2
+        | cons g2' L'' =>
+          simp only [List.head?_cons, Option.mem_def, Option.some.injEq] at hg2
+          subst hg2
+          have r := hti.1.2.2.2.2
+          by_cases c1 : g2'.1 = g.2.2
+          · exact Or.inl c1
+          · by_cases c2 : g2'.2.1 = g.2.2
+            · exact Or.inr (Or.inl c2)
+            · right; right
+              apply Nat.le_of_not_lt
+              intro lt
+              exact nn ⟨(Finset.mem_insert.mp r.1).resolve_left c1, (Finset.mem_insert.mp r.2.1).resolve_left c2, lt⟩
+  · rfl
+
+set_option maxRecDepth 14000 in
+theorem orbitSearch_complete (c t : ℕ) (ht : t = hiM ∨ t = fullM) (hD : ∀ i < nP, (sp t).testBit i = true)
+    (k : ℕ) (hn : rowsN.Nodup) (L : List (ℕ × ℕ × ℕ)) (hr : run t rowsN.toFinset L)
+    (hl : L.length ≤ k + 1) : orbitSearch c k rowsN = true := by
+  classical
+  obtain ⟨L1, ht1, n1, limit, perm⟩ := leastNormalHead t ht L hr
+  have r1 := ht1.1
+  let ws := rowsN.filter (fun v => decide (used t L1 v))
+  have hm : ∀ v, v ∈ ws ↔ v ∈ rowsN.toFinset ∧ used t L1 v := by
+    intro v; simp [ws]
+  have hnd : ws.Nodup := hn.filter _
+  have hc := frontier_card t L1 _ ws ht1 hnd (fun v hv => (hm v).mp hv)
+  have hcut : cutFull ws = true := by
+    have le : allM ≤ cutN ws ||| hiM := by
+      apply ge_of_bits
+      intro i hi
+      rw [Nat.testBit_or, Bool.or_eq_true]
+      by_cases c : i < nP
+      · left
+        obtain ⟨w, hw, hu, hb⟩ := run_sep t (fun w => (sp w).testBit i = true) (hD i c)
+          (fun a b z hz h => ops_sep i a b z hz h) L1 _ r1
+        exact (cutN_bit ws i).mpr ⟨w, (hm w).mpr ⟨hw, hu⟩, hb⟩
+      · exact Or.inr (hiM_bit i (by omega) hi)
+    have z0 : Nat.sub allM (Nat.lor (cutN ws) hiM) = 0 := Nat.sub_eq_zero_of_le le
+    unfold cutFull
+    rw [z0]
+    rfl
+  have hroot := orbitRoot_complete c t ht hD k L1 _ ws (k + 2 - ws.length) ht1 n1 (by omega) hnd hm (by omega) perm
+  unfold orbitSearch
+  exact List.any_eq_true.mpr ⟨ws, List.mem_sublists.mpr List.filter_sublist,
+    by simp [hcut, hroot]; omega⟩
+
+open PEqualNP.CircuitLowerBounds PEqualNP.MetaComplexity
+set_option maxRecDepth 14000 in
+private def orbitBit (k : Fin 60) (z : W) : Bool := z[k.val]
+set_option maxRecDepth 14000 in
+private def orbitStep (w : List Bool) (g : Gate) : List Bool :=
+  w ++ [g.op.eval (g.inputs.map fun i => w.getD i false)]
+set_option maxRecDepth 14000 in
+theorem bound_from_orbit (wanted : (Fin 6 → Bool) → Bool) (inputs : List W) (width : inputs.length = 6)
+    (inputIds : inputs.map BitVec.toNat = rowsN) (reject : orbitSearch 0 8 rowsN = false)
     (g1 : goal.toNat = hiM) (g2 : (~~~goal).toNat = fullM)
     (d1 : Nat.land (sp hiM) fullM = fullM) (d2 : Nat.land (sp fullM) fullM = fullM)
-    (sample : ∀ k : Fin 80, wanted (fun i => (inputs.getD i.val 0)[k.val]) = (~~~goal)[k.val])
+    (sample : ∀ k : Fin 60, wanted (fun i => (inputs.getD i.val 0)[k.val]) = (~~~goal)[k.val])
     (gs : List Gate) (o : ℕ) (hg : ∀ g ∈ gs, legal g)
     (he : ∀ x : Fin 6 → Bool, Circuit.eval ⟨gs,o⟩ (List.ofFn x) = wanted x) :
     9 < binaryCost gs := by
@@ -8997,17 +9174,17 @@ theorem bound_from_searchN (wanted : (Fin 6 → Bool) → Bool) (inputs : List W
   have init : ∀ u ∈ inputs, holds inputs.toFinset u := by
     intro u hu
     exact .inr (.inr ⟨u, List.mem_toFinset.mpr hu, .inl rfl⟩)
-  have evaluate (k : Fin 80) :
-      (gs.foldl step (inputs.map (bit k))).getD o false = bit k (~~~goal) := by
-    let x (i : Fin 6) : Bool := bit k (inputs.getD i.val 0)
-    have same : List.ofFn x = inputs.map (bit k) := by
+  have evaluate (k : Fin 60) :
+      (gs.foldl orbitStep (inputs.map (orbitBit k))).getD o false = orbitBit k (~~~goal) := by
+    let x (i : Fin 6) : Bool := orbitBit k (inputs.getD i.val 0)
+    have same : List.ofFn x = inputs.map (orbitBit k) := by
       apply List.ext_getElem
       · simp [width]
       · intro i hi hj
         have hlt : i < inputs.length := by simpa using hj
         simp only [List.getElem_ofFn, List.getElem_map, x, List.getD_eq_getElem?_getD,
           List.getElem?_eq_getElem hlt, Option.getD_some]
-    change Circuit.eval ⟨gs,o⟩ (inputs.map (bit k)) = bit k (~~~goal)
+    change Circuit.eval ⟨gs,o⟩ (inputs.map (orbitBit k)) = orbitBit k (~~~goal)
     rw [← same, he]
     exact sample k
   obtain ⟨t, ht, run0⟩ := compile gs o hg inputs inputs.toFinset init evaluate
@@ -9028,83 +9205,48 @@ theorem bound_from_searchN (wanted : (Fin 6 → Bool) → Bool) (inputs : List W
     rcases ht' with e | e <;> rw [e]
     · exact low_bits _ d1
     · exact low_bits _ d2
-  have fin := searchN_complete 0 t.toNat ht' hD 8 (inputs.map BitVec.toNat)
-    ((List.nodup_map_iff (fun _ _ h => BitVec.eq_of_toNat_eq h)).mpr nd) L hr hl
+  rw [inputIds] at hr
+  have fin := orbitSearch_complete 0 t.toNat ht' hD 8 (by decide) L hr hl
   exact Bool.noConfusion (reject.symm.trans fin)
 
-def bitColumn0 : ℕ := 0x7371bb7f7f3070983735
-def bitColumn1 : ℕ := 0x9e9feed9df068766c8ca
-def bitColumn2 : ℕ := 0xe77a7f2ff3c7387f0ff3
-def bitColumn3 : ℕ := 0xfcbfc7f2fcf83f87f0fc
-def bitColumn4 : ℕ := 0xffe417ff20ffc007ff00
-def bitColumn5 : ℕ := 0xfffffc8480fffff80000
-def rowsN : List ℕ := [bitColumn0, bitColumn1, bitColumn2, bitColumn3, bitColumn4, bitColumn5]
-def rows : List W := rowsN.map (BitVec.ofNat 80)
-theorem rows_eq : rows.map BitVec.toNat = rowsN := by decide +kernel
-theorem only_full : ∀ ws ∈ rowsN.sublists, (decide (ws.length ≤ 8+2) && cutFull ws) = true → ws = rowsN := by decide +kernel
-def rootChild0 : ℕ × List ℕ := (2, [0x1211aa595f0000000000, bitColumn0, bitColumn1, bitColumn2, bitColumn3, bitColumn4, bitColumn5])
-def rootChild1 : ℕ × List ℕ := (2, [0xffffffffff36f7feffff, bitColumn0, bitColumn1, bitColumn2, bitColumn3, bitColumn4, bitColumn5])
-def rootChild2 : ℕ × List ℕ := (2, [0x61601126203070983735, bitColumn0, bitColumn1, bitColumn2, bitColumn3, bitColumn4, bitColumn5])
-def rootChild3 : ℕ × List ℕ := (2, [0x8c8e448080068766c8ca, bitColumn0, bitColumn1, bitColumn2, bitColumn3, bitColumn4, bitColumn5])
-def rootChild4 : ℕ × List ℕ := (2, [0x63703b2f730030180731, bitColumn0, bitColumn2, bitColumn1, bitColumn3, bitColumn4, bitColumn5])
-def rootChild5 : ℕ × List ℕ := (2, [0xf77bff7ffff778ff3ff7, bitColumn0, bitColumn2, bitColumn1, bitColumn3, bitColumn4, bitColumn5])
-def rootChild6 : ℕ × List ℕ := (2, [0x100180500c3040803004, bitColumn0, bitColumn2, bitColumn1, bitColumn3, bitColumn4, bitColumn5])
-def rootChild7 : ℕ × List ℕ := (2, [0x840a440080c7086708c2, bitColumn0, bitColumn2, bitColumn1, bitColumn3, bitColumn4, bitColumn5])
-def rootChild8 : ℕ × List ℕ := (2, [0x703183727c3030803034, bitColumn0, bitColumn3, bitColumn1, bitColumn2, bitColumn4, bitColumn5])
-def rootChild9 : ℕ × List ℕ := (2, [0xfffffffffff87f9ff7fd, bitColumn0, bitColumn3, bitColumn1, bitColumn2, bitColumn4, bitColumn5])
-def rootChild10 : ℕ × List ℕ := (2, [0x340380d030040180701, bitColumn0, bitColumn3, bitColumn1, bitColumn2, bitColumn4, bitColumn5])
-def rootChild11 : ℕ × List ℕ := (2, [0x8c8e448080c80f07c0c8, bitColumn0, bitColumn3, bitColumn1, bitColumn2, bitColumn4, bitColumn5])
-def rootChild12 : ℕ × List ℕ := (2, [0x7360137f203040003700, bitColumn0, bitColumn4, bitColumn1, bitColumn2, bitColumn3, bitColumn5])
-def rootChild13 : ℕ × List ℕ := (2, [0xfff5bfff7ffff09fff35, bitColumn0, bitColumn4, bitColumn1, bitColumn2, bitColumn3, bitColumn5])
-def rootChild14 : ℕ × List ℕ := (2, [0x11a8005f0030980035, bitColumn0, bitColumn4, bitColumn1, bitColumn2, bitColumn3, bitColumn5])
-def rootChild15 : ℕ × List ℕ := (2, [0x8c84048000cf8007c800, bitColumn0, bitColumn4, bitColumn1, bitColumn2, bitColumn3, bitColumn5])
-def rootChild16 : ℕ × List ℕ := (2, [0x7371b804003070980000, bitColumn0, bitColumn5, bitColumn1, bitColumn2, bitColumn3, bitColumn4])
-def rootChild17 : ℕ × List ℕ := (2, [0xfffffffffffffff83735, bitColumn0, bitColumn5, bitColumn1, bitColumn2, bitColumn3, bitColumn4])
-def rootChild18 : ℕ × List ℕ := (2, [0x37b7f0000003735, bitColumn0, bitColumn5, bitColumn1, bitColumn2, bitColumn3, bitColumn4])
-def rootChild19 : ℕ × List ℕ := (2, [0x8c8e448080cf8f600000, bitColumn0, bitColumn5, bitColumn1, bitColumn2, bitColumn3, bitColumn4])
-def rootChild20 : ℕ × List ℕ := (2, [0x861a6e09d306006608c2, bitColumn1, bitColumn2, bitColumn0, bitColumn3, bitColumn4, bitColumn5])
-def rootChild21 : ℕ × List ℕ := (2, [0xffffffffffc7bf7fcffb, bitColumn1, bitColumn2, bitColumn0, bitColumn3, bitColumn4, bitColumn5])
-def rootChild22 : ℕ × List ℕ := (2, [0x188580d00c008700c008, bitColumn1, bitColumn2, bitColumn0, bitColumn3, bitColumn4, bitColumn5])
-def rootChild23 : ℕ × List ℕ := (2, [0x6160112620c138190731, bitColumn1, bitColumn2, bitColumn0, bitColumn3, bitColumn4, bitColumn5])
-def rootChild24 : ℕ × List ℕ := (2, [0x9c9fc6d0dc000706c0c8, bitColumn1, bitColumn3, bitColumn0, bitColumn2, bitColumn4, bitColumn5])
-def rootChild25 : ℕ × List ℕ := (2, [0xfebfeffbfffebfe7f8fe, bitColumn1, bitColumn3, bitColumn0, bitColumn2, bitColumn4, bitColumn5])
-def rootChild26 : ℕ × List ℕ := (2, [0x2002809030680600802, bitColumn1, bitColumn3, bitColumn0, bitColumn2, bitColumn4, bitColumn5])
-def rootChild27 : ℕ × List ℕ := (2, [0x6020012220f838813034, bitColumn1, bitColumn3, bitColumn0, bitColumn2, bitColumn4, bitColumn5])
-def rootChild28 : ℕ × List ℕ := (2, [0x9e8406d900068006c800, bitColumn1, bitColumn4, bitColumn0, bitColumn2, bitColumn3, bitColumn5])
-def rootChild29 : ℕ × List ℕ := (2, [0xffffffffffffc767ffca, bitColumn1, bitColumn4, bitColumn0, bitColumn2, bitColumn3, bitColumn5])
-def rootChild30 : ℕ × List ℕ := (2, [0x1be800df00076000ca, bitColumn1, bitColumn4, bitColumn0, bitColumn2, bitColumn3, bitColumn5])
-def rootChild31 : ℕ × List ℕ := (2, [0x6160112620f940013700, bitColumn1, bitColumn4, bitColumn0, bitColumn2, bitColumn3, bitColumn5])
-def rootChild32 : ℕ × List ℕ := (2, [0x9e9fec80800687600000, bitColumn1, bitColumn5, bitColumn0, bitColumn2, bitColumn3, bitColumn4])
-def rootChild33 : ℕ × List ℕ := (2, [0xfffffedddffffffec8ca, bitColumn1, bitColumn5, bitColumn0, bitColumn2, bitColumn3, bitColumn4])
-def rootChild34 : ℕ × List ℕ := (2, [0x2595f000006c8ca, bitColumn1, bitColumn5, bitColumn0, bitColumn2, bitColumn3, bitColumn4])
-def rootChild35 : ℕ × List ℕ := (2, [0x6160100400f978980000, bitColumn1, bitColumn5, bitColumn0, bitColumn2, bitColumn3, bitColumn4])
-def rootChild36 : ℕ × List ℕ := (2, [0xe43a4722f0c0380700f0, bitColumn2, bitColumn3, bitColumn0, bitColumn1, bitColumn4, bitColumn5])
-def rootChild37 : ℕ × List ℕ := (2, [0xffffffffffff3fffffff, bitColumn2, bitColumn3, bitColumn0, bitColumn1, bitColumn4, bitColumn5])
-def rootChild38 : ℕ × List ℕ := (2, [0x340380d030700780f03, bitColumn2, bitColumn3, bitColumn0, bitColumn1, bitColumn4, bitColumn5])
-def rootChild39 : ℕ × List ℕ := (2, [0x188580d00c380780f00c, bitColumn2, bitColumn3, bitColumn0, bitColumn1, bitColumn4, bitColumn5])
-def rootChild40 : ℕ × List ℕ := (2, [0xe760172f20c700070f00, bitColumn2, bitColumn4, bitColumn0, bitColumn1, bitColumn3, bitColumn5])
-def rootChild41 : ℕ × List ℕ := (2, [0xfffe7ffff3fff87ffff3, bitColumn2, bitColumn4, bitColumn0, bitColumn1, bitColumn3, bitColumn5])
-def rootChild42 : ℕ × List ℕ := (2, [0x1a6800d300387800f3, bitColumn2, bitColumn4, bitColumn0, bitColumn1, bitColumn3, bitColumn5])
-def rootChild43 : ℕ × List ℕ := (2, [0x188400d00038c000f000, bitColumn2, bitColumn4, bitColumn0, bitColumn1, bitColumn3, bitColumn5])
-def rootChild44 : ℕ × List ℕ := (2, [0xe77a7c0480c738780000, bitColumn2, bitColumn5, bitColumn0, bitColumn1, bitColumn3, bitColumn4])
-def rootChild45 : ℕ × List ℕ := (2, [0xffffffaff3ffffff0ff3, bitColumn2, bitColumn5, bitColumn0, bitColumn1, bitColumn3, bitColumn4])
-def rootChild46 : ℕ × List ℕ := (2, [0x32b730000070ff3, bitColumn2, bitColumn5, bitColumn0, bitColumn1, bitColumn3, bitColumn4])
-def rootChild47 : ℕ × List ℕ := (2, [0x188580800038c7800000, bitColumn2, bitColumn5, bitColumn0, bitColumn1, bitColumn3, bitColumn4])
-def rootChild48 : ℕ × List ℕ := (2, [0xfca407f220f80007f000, bitColumn3, bitColumn4, bitColumn0, bitColumn1, bitColumn2, bitColumn5])
-def rootChild49 : ℕ × List ℕ := (2, [0xffffd7fffcffff87fffc, bitColumn3, bitColumn4, bitColumn0, bitColumn1, bitColumn2, bitColumn5])
-def rootChild50 : ℕ × List ℕ := (2, [0x1bc000dc003f8000fc, bitColumn3, bitColumn4, bitColumn0, bitColumn1, bitColumn2, bitColumn5])
-def rootChild51 : ℕ × List ℕ := (2, [0x340100d0007c0000f00, bitColumn3, bitColumn4, bitColumn0, bitColumn1, bitColumn2, bitColumn5])
-def rootChild52 : ℕ × List ℕ := (2, [0xfcbfc48080f83f800000, bitColumn3, bitColumn5, bitColumn0, bitColumn1, bitColumn2, bitColumn4])
-def rootChild53 : ℕ × List ℕ := (2, [0xfffffff6fcfffffff0fc, bitColumn3, bitColumn5, bitColumn0, bitColumn1, bitColumn2, bitColumn4])
-def rootChild54 : ℕ × List ℕ := (2, [0x3727c000007f0fc, bitColumn3, bitColumn5, bitColumn0, bitColumn1, bitColumn2, bitColumn4])
-def rootChild55 : ℕ × List ℕ := (2, [0x34038040007c0780000, bitColumn3, bitColumn5, bitColumn0, bitColumn1, bitColumn2, bitColumn4])
-def rootChild56 : ℕ × List ℕ := (2, [0xffe4148400ffc0000000, bitColumn4, bitColumn5, bitColumn0, bitColumn1, bitColumn2, bitColumn3])
-def rootChild57 : ℕ × List ℕ := (2, [0xffffffffa0ffffffff00, bitColumn4, bitColumn5, bitColumn0, bitColumn1, bitColumn2, bitColumn3])
-def rootChild58 : ℕ × List ℕ := (2, [0x37b20000007ff00, bitColumn4, bitColumn5, bitColumn0, bitColumn1, bitColumn2, bitColumn3])
-def rootChild59 : ℕ × List ℕ := (2, [0x1be80080003ff80000, bitColumn4, bitColumn5, bitColumn0, bitColumn1, bitColumn2, bitColumn3])
-def recordedRoots : List (ℕ × List ℕ) := [rootChild0, rootChild1, rootChild2, rootChild3, rootChild4, rootChild5, rootChild6, rootChild7, rootChild8, rootChild9, rootChild10, rootChild11, rootChild12, rootChild13, rootChild14, rootChild15, rootChild16, rootChild17, rootChild18, rootChild19, rootChild20, rootChild21, rootChild22, rootChild23, rootChild24, rootChild25, rootChild26, rootChild27, rootChild28, rootChild29, rootChild30, rootChild31, rootChild32, rootChild33, rootChild34, rootChild35, rootChild36, rootChild37, rootChild38, rootChild39, rootChild40, rootChild41, rootChild42, rootChild43, rootChild44, rootChild45, rootChild46, rootChild47, rootChild48, rootChild49, rootChild50, rootChild51, rootChild52, rootChild53, rootChild54, rootChild55, rootChild56, rootChild57, rootChild58, rootChild59]
-set_option maxRecDepth 100000 in
-lemma rootEnumeration : kidsRoot 4 rowsN = recordedRoots := by decide +kernel
+
+
+set_option maxRecDepth 14000 in
+def rootChild0 : ℕ × List ℕ := (2, [0x121188900000000, bitColumn0, bitColumn1, bitColumn2, bitColumn3, bitColumn4, bitColumn5])
+set_option maxRecDepth 14000 in
+def rootChild1 : ℕ × List ℕ := (2, [0xfffffffcdbdfeff, bitColumn0, bitColumn1, bitColumn2, bitColumn3, bitColumn4, bitColumn5])
+set_option maxRecDepth 14000 in
+def rootChild2 : ℕ × List ℕ := (2, [0x61602564c1c285d, bitColumn0, bitColumn1, bitColumn2, bitColumn3, bitColumn4, bitColumn5])
+set_option maxRecDepth 14000 in
+def rootChild4 : ℕ × List ℕ := (2, [0x63702df400c081d, bitColumn0, bitColumn2, bitColumn1, bitColumn3, bitColumn4, bitColumn5])
+set_option maxRecDepth 14000 in
+def rootChild5 : ℕ × List ℕ := (2, [0xf77bfdffdde3f7f, bitColumn0, bitColumn2, bitColumn1, bitColumn3, bitColumn4, bitColumn5])
+set_option maxRecDepth 14000 in
+def rootChild8 : ℕ × List ℕ := (2, [0x70318d24c0c2041, bitColumn0, bitColumn3, bitColumn1, bitColumn2, bitColumn4, bitColumn5])
+set_option maxRecDepth 14000 in
+def rootChild18 : ℕ × List ℕ := (2, [0xdb4000005d, bitColumn0, bitColumn5, bitColumn1, bitColumn2, bitColumn3, bitColumn4])
+set_option maxRecDepth 14000 in
+def rootChild21 : ℕ × List ℕ := (2, [0xffffffff1efdfbf, bitColumn1, bitColumn2, bitColumn0, bitColumn3, bitColumn4, bitColumn5])
+set_option maxRecDepth 14000 in
+def rootChild23 : ℕ × List ℕ := (2, [0x6160256704e091d, bitColumn1, bitColumn2, bitColumn0, bitColumn3, bitColumn4, bitColumn5])
+set_option maxRecDepth 14000 in
+def rootChild27 : ℕ × List ℕ := (2, [0x60200527e0e2141, bitColumn1, bitColumn3, bitColumn0, bitColumn2, bitColumn4, bitColumn5])
+set_option maxRecDepth 14000 in
+def rootChild34 : ℕ × List ℕ := (2, [0x89000006a2, bitColumn1, bitColumn5, bitColumn0, bitColumn2, bitColumn3, bitColumn4])
+set_option maxRecDepth 14000 in
+def rootChild36 : ℕ × List ℕ := (2, [0xe43a5d2f00e0703, bitColumn2, bitColumn3, bitColumn0, bitColumn1, bitColumn4, bitColumn5])
+set_option maxRecDepth 14000 in
+def rootChild37 : ℕ × List ℕ := (2, [0xfffffffffcfffff, bitColumn2, bitColumn3, bitColumn0, bitColumn1, bitColumn4, bitColumn5])
+set_option maxRecDepth 14000 in
+def rootChild40 : ℕ × List ℕ := (2, [0xe7603df71c0073c, bitColumn2, bitColumn4, bitColumn0, bitColumn1, bitColumn3, bitColumn5])
+set_option maxRecDepth 14000 in
+def rootChild41 : ℕ × List ℕ := (2, [0xfffe7fffffe1fff, bitColumn2, bitColumn4, bitColumn0, bitColumn1, bitColumn3, bitColumn5])
+set_option maxRecDepth 14000 in
+def rootChild46 : ℕ × List ℕ := (2, [0xdb4000073f, bitColumn2, bitColumn5, bitColumn0, bitColumn1, bitColumn3, bitColumn4])
+set_option maxRecDepth 14000 in
+def rootChild54 : ℕ × List ℕ := (2, [0xd2400007c3, bitColumn3, bitColumn5, bitColumn0, bitColumn1, bitColumn2, bitColumn4])
+set_option maxRecDepth 14000 in
+def orbitRoots : List (ℕ × List ℕ) := [rootChild0, rootChild1, rootChild2, rootChild4, rootChild5, rootChild8, rootChild18, rootChild21, rootChild23, rootChild27, rootChild34, rootChild36, rootChild37, rootChild40, rootChild41, rootChild46, rootChild54]
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma noRootChild0 : node 0 8 rootChild0.1 rootChild0.2 = false := by decide +kernel
@@ -9116,103 +9258,28 @@ set_option maxHeartbeats 0 in
 lemma noRootChild2 : node 0 8 rootChild2.1 rootChild2.2 = false := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma noRootChild3 : node 0 8 rootChild3.1 rootChild3.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
 lemma noRootChild4 : node 0 8 rootChild4.1 rootChild4.2 = false := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma noRootChild5 : node 0 8 rootChild5.1 rootChild5.2 = false := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma noRootChild6 : node 0 8 rootChild6.1 rootChild6.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild7 : node 0 8 rootChild7.1 rootChild7.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
 lemma noRootChild8 : node 0 8 rootChild8.1 rootChild8.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild9 : node 0 8 rootChild9.1 rootChild9.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild10 : node 0 8 rootChild10.1 rootChild10.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild11 : node 0 8 rootChild11.1 rootChild11.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild12 : node 0 8 rootChild12.1 rootChild12.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild13 : node 0 8 rootChild13.1 rootChild13.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild14 : node 0 8 rootChild14.1 rootChild14.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild15 : node 0 8 rootChild15.1 rootChild15.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild16 : node 0 8 rootChild16.1 rootChild16.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild17 : node 0 8 rootChild17.1 rootChild17.2 = false := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma noRootChild18 : node 0 8 rootChild18.1 rootChild18.2 = false := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma noRootChild19 : node 0 8 rootChild19.1 rootChild19.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild20 : node 0 8 rootChild20.1 rootChild20.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
 lemma noRootChild21 : node 0 8 rootChild21.1 rootChild21.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild22 : node 0 8 rootChild22.1 rootChild22.2 = false := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma noRootChild23 : node 0 8 rootChild23.1 rootChild23.2 = false := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma noRootChild24 : node 0 8 rootChild24.1 rootChild24.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild25 : node 0 8 rootChild25.1 rootChild25.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild26 : node 0 8 rootChild26.1 rootChild26.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
 lemma noRootChild27 : node 0 8 rootChild27.1 rootChild27.2 = false := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma noRootChild28 : node 0 8 rootChild28.1 rootChild28.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild29 : node 0 8 rootChild29.1 rootChild29.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild30 : node 0 8 rootChild30.1 rootChild30.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild31 : node 0 8 rootChild31.1 rootChild31.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild32 : node 0 8 rootChild32.1 rootChild32.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild33 : node 0 8 rootChild33.1 rootChild33.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
 lemma noRootChild34 : node 0 8 rootChild34.1 rootChild34.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild35 : node 0 8 rootChild35.1 rootChild35.2 = false := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma noRootChild36 : node 0 8 rootChild36.1 rootChild36.2 = false := by decide +kernel
@@ -9221,70 +9288,17 @@ set_option maxHeartbeats 0 in
 lemma noRootChild37 : node 0 8 rootChild37.1 rootChild37.2 = false := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma noRootChild38 : node 0 8 rootChild38.1 rootChild38.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild39 : node 0 8 rootChild39.1 rootChild39.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
 lemma noRootChild40 : node 0 8 rootChild40.1 rootChild40.2 = false := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
 lemma noRootChild41 : node 0 8 rootChild41.1 rootChild41.2 = false := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma noRootChild42 : node 0 8 rootChild42.1 rootChild42.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild43 : node 0 8 rootChild43.1 rootChild43.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild44 : node 0 8 rootChild44.1 rootChild44.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild45 : node 0 8 rootChild45.1 rootChild45.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
 lemma noRootChild46 : node 0 8 rootChild46.1 rootChild46.2 = false := by decide +kernel
 set_option maxRecDepth 100000 in
 set_option maxHeartbeats 0 in
-lemma noRootChild47 : node 0 8 rootChild47.1 rootChild47.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild48 : node 0 8 rootChild48.1 rootChild48.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild49 : node 0 8 rootChild49.1 rootChild49.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild50 : node 0 8 rootChild50.1 rootChild50.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild51 : node 0 8 rootChild51.1 rootChild51.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild52 : node 0 8 rootChild52.1 rootChild52.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild53 : node 0 8 rootChild53.1 rootChild53.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
 lemma noRootChild54 : node 0 8 rootChild54.1 rootChild54.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild55 : node 0 8 rootChild55.1 rootChild55.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild56 : node 0 8 rootChild56.1 rootChild56.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild57 : node 0 8 rootChild57.1 rootChild57.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild58 : node 0 8 rootChild58.1 rootChild58.2 = false := by decide +kernel
-set_option maxRecDepth 100000 in
-set_option maxHeartbeats 0 in
-lemma noRootChild59 : node 0 8 rootChild59.1 rootChild59.2 = false := by decide +kernel
+set_option maxRecDepth 14000 in
 lemma allKFalse (f : ℕ → List ℕ → Bool) (l : List (ℕ × List ℕ))
     (good : ∀ v∈l, f v.1 v.2=false) : anyK f l=false := by
   induction l with
@@ -9293,76 +9307,45 @@ lemma allKFalse (f : ℕ → List ℕ → Bool) (l : List (ℕ × List ℕ))
     change (Bool.rec (anyK f l) true (f v.1 v.2) : Bool)=false
     rw [good v List.mem_cons_self]
     exact ih (fun x hx => good x (List.mem_cons_of_mem _ hx))
-theorem all_roots : anyK (node 0 8) (kidsRoot 4 rowsN) = false := by
-  rw [rootEnumeration]
+set_option maxRecDepth 14000 in
+theorem noOrbitRoots : anyK (node 0 8) orbitRoots = false := by
   apply allKFalse
   intro v hv
-  simp only [recordedRoots,List.mem_cons,List.not_mem_nil,or_false] at hv
-  rcases hv with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  simp only [orbitRoots,List.mem_cons,List.not_mem_nil,or_false] at hv
+  rcases hv with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact noRootChild0
   · exact noRootChild1
   · exact noRootChild2
-  · exact noRootChild3
   · exact noRootChild4
   · exact noRootChild5
-  · exact noRootChild6
-  · exact noRootChild7
   · exact noRootChild8
-  · exact noRootChild9
-  · exact noRootChild10
-  · exact noRootChild11
-  · exact noRootChild12
-  · exact noRootChild13
-  · exact noRootChild14
-  · exact noRootChild15
-  · exact noRootChild16
-  · exact noRootChild17
   · exact noRootChild18
-  · exact noRootChild19
-  · exact noRootChild20
   · exact noRootChild21
-  · exact noRootChild22
   · exact noRootChild23
-  · exact noRootChild24
-  · exact noRootChild25
-  · exact noRootChild26
   · exact noRootChild27
-  · exact noRootChild28
-  · exact noRootChild29
-  · exact noRootChild30
-  · exact noRootChild31
-  · exact noRootChild32
-  · exact noRootChild33
   · exact noRootChild34
-  · exact noRootChild35
   · exact noRootChild36
   · exact noRootChild37
-  · exact noRootChild38
-  · exact noRootChild39
   · exact noRootChild40
   · exact noRootChild41
-  · exact noRootChild42
-  · exact noRootChild43
-  · exact noRootChild44
-  · exact noRootChild45
   · exact noRootChild46
-  · exact noRootChild47
-  · exact noRootChild48
-  · exact noRootChild49
-  · exact noRootChild50
-  · exact noRootChild51
-  · exact noRootChild52
-  · exact noRootChild53
   · exact noRootChild54
-  · exact noRootChild55
-  · exact noRootChild56
-  · exact noRootChild57
-  · exact noRootChild58
-  · exact noRootChild59
-theorem root_goal : isGoal rowsN = false := by decide +kernel
-theorem root_false : root 0 8 4 rowsN = false := root_split 0 8 4 rowsN root_goal all_roots
-theorem reject : searchN 0 8 rowsN = false := by
-  unfold searchN
+
+
+open PEqualNP.CircuitLowerBounds PEqualNP.MetaComplexity
+
+set_option maxRecDepth 14000 in
+theorem orbit_enumeration : orbitKids 4 rowsN = orbitRoots := by decide +kernel
+
+set_option maxRecDepth 14000 in
+theorem root_orbit_false : orbitRoot 0 8 4 rowsN = false := by
+  change (Bool.rec (anyK (node 0 8) (orbitKids 4 rowsN)) true (isGoal rowsN) : Bool) = false
+  rw [show isGoal rowsN = false by decide +kernel, orbit_enumeration]
+  exact noOrbitRoots
+
+set_option maxRecDepth 14000 in
+theorem orbit_reject : orbitSearch 0 8 rowsN = false := by
+  unfold orbitSearch
   rw [List.any_eq_false]
   intro ws hws
   cases h : (decide (ws.length ≤ 8 + 2) && cutFull ws)
@@ -9370,26 +9353,15 @@ theorem reject : searchN 0 8 rowsN = false := by
   · have heq := only_full ws hws h
     subst heq
     have e : 8 + 2 - rowsN.length = 4 := by decide
-    rw [e, root_false]
+    rw [e, root_orbit_false]
     simp
 
-theorem goal_hi : goal.toNat = hiM := by
-  decide +kernel
-
-theorem goal_lo : (~~~goal).toNat = fullM := by
-  decide +kernel
-
-theorem sep_hi : Nat.land (sp hiM) fullM = fullM := by
-  decide +kernel
-
-theorem sep_lo : Nat.land (sp fullM) fullM = fullM := by
-  decide +kernel
-
-set_option maxRecDepth 8000 in
+set_option maxRecDepth 14000 in
 theorem bound (b : Bool) (gs : List Gate) (o : ℕ) (hg : ∀ g ∈ gs, legal g)
     (he : ∀ x : Fin 6 → Bool, Circuit.eval ⟨gs,o⟩ (List.ofFn x) = F b x) : 9 < binaryCost gs :=
-  bound_from_searchN (F b) rows rfl (by decide) (by rw [rows_eq]; exact reject) goal_hi goal_lo sep_hi sep_lo
-    (by cases b <;> decide +kernel) gs o hg he
+  bound_from_orbit (F b) rows rfl rows_eq orbit_reject (by decide +kernel) (by decide +kernel)
+    (by decide +kernel) (by decide +kernel) (by cases b <;> decide +kernel) gs o hg he
+
 
 end PEqualNP.Outside.V_meta_96799__k14_aux.CommonCofactor
 
